@@ -1,0 +1,108 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  password      String
+  role          String   @default("USER") // USER | ADMIN
+  emailVerified Boolean  @default(true) // existing/demo users stay verified
+  verifyToken   String? // manual/email verification link token
+  planId        String? // current pricing plan (null = Free tier)
+  plan          Plan?    @relation(fields: [planId], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  files         File[]
+  orders        PaymentOrder[]
+  collections   Collection[]
+}
+
+model File {
+  id           String    @id @default(cuid())
+  name         String // original file name
+  storedName   String    @unique // name on disk
+  size         Float // bytes — Float (exact up to 9 PB) because Prisma's Int is 32-bit and stops at 2 GB
+  mimeType     String    @default("application/octet-stream")
+  isPublic     Boolean   @default(true) // share link active
+  passwordHash String? // set = share link is password protected
+  shareToken   String    @unique @default(cuid())
+  downloads    Int       @default(0)
+  expiresAt    DateTime? // null = never expires (unlimited time)
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @default(now())
+  collectionItems CollectionItem[]
+}
+
+/// One share link for many files — either picked by the user or a whole uploaded folder.
+model Collection {
+  id           String           @id @default(cuid())
+  name         String
+  isFolder     Boolean          @default(false) // created from a folder upload
+  shareToken   String           @unique @default(cuid())
+  isPublic     Boolean          @default(true)
+  passwordHash String? // set = link is password protected
+  downloads    Int              @default(0) // "Download all" (ZIP) count
+  expiresAt    DateTime? // null = link never expires (the files themselves are kept either way)
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items        CollectionItem[]
+  createdAt    DateTime         @default(now())
+}
+
+model CollectionItem {
+  collectionId String
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  fileId       String
+  file         File       @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  path         String // path inside the link / ZIP, e.g. "photos/2024/a.jpg"
+
+  @@id([collectionId, fileId])
+  @@index([fileId])
+}
+
+model Plan {
+  id        String   @id @default(cuid())
+  name      String
+  price     Float    @default(0)
+  currency  String   @default("INR")
+  period    String   @default("month")
+  features  String   @default("[]") // JSON array of strings
+  badge     String? // e.g. "Most Popular"
+  isActive  Boolean  @default(true)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  orders    PaymentOrder[]
+  users     User[]
+}
+
+model PaymentOrder {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId             String
+  plan               Plan     @relation(fields: [planId], references: [id])
+  planName           String // snapshot
+  amount             Float
+  currency           String   @default("INR")
+  status             String   @default("PENDING") // PENDING | PAID | REJECTED
+  method             String   @default("MANUAL") // MANUAL | RAZORPAY
+  txnRef             String? // user-submitted UPI/bank reference
+  razorpayOrderId    String?
+  razorpayPaymentId  String?
+  note               String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Setting {
+  key   String @id
+  value String
+}
